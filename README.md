@@ -56,7 +56,7 @@ Open [the local dashboard](http://127.0.0.1:8081) and select **Create account** 
 1. In the [Render Dashboard](https://dashboard.render.com/), open **guardianpro → Settings**. Confirm the connected Git provider repository is `Mohanraj1401/network-guardian-pro`, the branch is `main`, and **Root Directory** is blank so the build runs from the repository root.
 2. Compare the existing build and start commands with [render.yaml](render.yaml). Replace the obsolete `dashboard.webapp:app` target with the complete Gunicorn command below. Set the health check path to `/healthz`.
 3. Set **Auto-Deploy → After CI Checks Pass**. GitHub Actions runs on pushes and pull requests targeting `main`. Render builds and deploys commits automatically after the checks pass. Check that the service has no build filters that exclude changes you want to deploy. [Render automatic deployments](https://render.com/docs/deploys#automatic-deploys)
-4. Set `NG_DATABASE` to the Free instance path in the table below. Keep the existing `NG_SECRET_KEY` and `NG_INVITE_CODE`. Add missing values through Render's **Environment** tab.
+4. Set `NG_DATABASE` to the Free instance path in the table below and keep the existing `NG_SECRET_KEY`. Add missing values through Render's **Environment** tab.
 5. In **Events** or **Deploys**, confirm that the deploy uses the same commit SHA as the successful GitHub check. If the corrected settings do not queue a deploy on their own, select **Manual Deploy → Deploy latest commit** once. Later pushes use the automatic workflow. When the service shows **Live**, open the HTTPS URL shown in its dashboard and check `/healthz`.
 
 **Build command**
@@ -75,7 +75,7 @@ The [Blueprint](render.yaml) names the existing Free `guardianpro` service and s
 
 ### Verify the deployed dashboard
 
-Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, password, and invite code. Sign in and open **My account** to create a collector token. On a computer you are authorized to monitor, install the dependencies and set `NG_COLLECTOR_TOKEN` in your shell. Run the HTTPS collector command shown in **My account**, with `--once` for a single sample. Confirm that Overview reports the new sample.
+Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, and password. Sign in and open **My account** to create a collector token. On a computer you are authorized to monitor, install the dependencies and set `NG_COLLECTOR_TOKEN` in your shell. Run the HTTPS collector command shown in **My account**, with `--once` for a single sample. Confirm that Overview reports the new sample.
 
 The hosted dashboard has no network data until a collector sends a sample. It does not sample the hosting environment. The collector sends socket endpoints, protocol, state, direction estimate, and available process IDs and names. It omits executable paths and event-log query names. It sends up to 1,000 sockets per sample, at intervals of about 65 seconds. A hosted account retains up to 300 snapshots, 3,000 alerts, 5,000 DNS events, and 10,000 investigation notes. Time-based retention can shorten the history further.
 
@@ -86,7 +86,6 @@ The hosted dashboard has no network data until a collector sends a sample. It do
 | `NG_HOSTED` | Required. The Blueprint sets `1`. |
 | `NG_DATABASE` | Required. On Render Free, set `/tmp/network-guardian/guardian.sqlite3`. |
 | `NG_SECRET_KEY` | Required. Render generates this automatically from the Blueprint. |
-| `NG_INVITE_CODE` | Required. Set a random value of at least 24 characters when applying the Blueprint or configuring the service. |
 | `RENDER_EXTERNAL_HOSTNAME` and `PORT` | Supplied by Render. |
 | `PYTHON_VERSION` | Supplied by the Blueprint. |
 | `NG_PUBLIC_HOST` | Optional custom domain, without scheme or path. Required for non-Render hosting without `RENDER_EXTERNAL_HOSTNAME`. |
@@ -158,7 +157,7 @@ After signing in, capture **Overview** after at least two polls, **Live Connecti
 - **No reputation result.** With no key, lookups return a disabled state. The provider can also return unavailable or backoff. Reputation reflects third-party reports and should be confirmed in context.
 - **No anomaly score.** The model requires 40 usable snapshots and at least five distinct feature vectors. Rule alerts continue while the baseline is forming or the model is unavailable.
 - **Large reports.** Exports contain up to 10,000 matching records. JSON, HTML, and response headers mark truncation. Alert summaries cover deduplicated alerts last seen in the time window. The occurrence counter is lifetime per alert and can include earlier observations.
-- **Sensitive network data.** Collect only on authorized hosts. Local mode uses one account and loopback HTTP. Hosted mode uses invite-only accounts and HTTPS. SQLite and exports contain sensitive telemetry and are readable by accounts with filesystem access. The app makes no firewall changes.
+- **Sensitive network data.** Collect only on authorized hosts. Local mode uses one account and loopback HTTP. Hosted mode uses HTTPS and allows up to 20 registered accounts. SQLite and exports contain sensitive telemetry and are readable by accounts with filesystem access. The app makes no firewall changes.
 
 ## Future improvements
 

@@ -9,7 +9,6 @@ from werkzeug.security import generate_password_hash
 
 
 ORIGIN = "https://guardian.example.test"
-INVITE = "only-a-test-registration-code"
 PASSWORD = "test-password-long"
 SOCKET = {
     "local_ip": "127.0.0.1", "local_port": 50321, "remote_ip": "192.0.2.20",
@@ -21,7 +20,7 @@ SOCKET = {
 @pytest.fixture
 def hosted(tmp_path):
     return create_app({"TESTING": True, "HOSTED": True, "SECRET_KEY": "s" * 48,
-                       "DATABASE": str(tmp_path / "app.sqlite3"), "INVITE_CODE": INVITE,
+                       "DATABASE": str(tmp_path / "app.sqlite3"),
                        "PUBLIC_HOST": "guardian.example.test", "ABUSEIPDB_API_KEY": None})
 
 
@@ -31,10 +30,10 @@ def csrf(client, url):
         return session["csrf"]
 
 
-def register(client, email, name="Test Analyst", invite=INVITE):
+def register(client, email, name="Test Analyst"):
     token = csrf(client, "/register")
     return client.post("/register", base_url=ORIGIN, data={"csrf": token, "email": email, "name": name,
-                       "password": PASSWORD, "confirm_password": PASSWORD, "invite": invite})
+                       "password": PASSWORD, "confirm_password": PASSWORD})
 
 
 def login(client, email, password=PASSWORD):
@@ -52,7 +51,7 @@ def test_registration_password_hash_headers_and_session_revocation(hosted):
     email = "new@example.test"
     assert client.get("/healthz", base_url=ORIGIN).json == {"status": "ok"}
     assert client.get("/api/overview", base_url=ORIGIN).status_code == 401
-    assert register(client, email, invite="wrong").status_code == 400
+    assert b'name="invite"' not in client.get("/register", base_url=ORIGIN).data
     assert register(client, email, name="<b>Analyst</b>").status_code == 302
     assert register(client, email).status_code == 302
     with hosted.extensions["sessions"]() as db:

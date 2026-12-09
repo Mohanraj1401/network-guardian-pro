@@ -11,7 +11,7 @@ This review covers the local Windows app, the hosted Flask routes and the suppli
 | A host rejected by Flask could cause the authentication redirect to fail. | Untrusted hosts receive a generic HTTP 400 before authentication redirects run. |
 | The Windows event-log reader used the standard XML parser. | The reader uses defusedxml. The subprocess takes a fixed system executable and fixed arguments, with a timeout and no shell. |
 | Hosting the original monitor would expose hosting-environment telemetry to users. | Gunicorn starts only the web service. An authenticated collector sends telemetry from the user's authorized computer. |
-| Public account creation and telemetry writes could consume significant resources. | Hosted registration requires an invite code and is capped at 20 accounts. Registration, login, expensive browser routes, and collector traffic are rate-limited. Payload sizes, Argon2 concurrency, and retained record counts are bounded. |
+| Public account creation and telemetry writes could consume significant resources. | Hosted registration is capped at 20 accounts. Registration, login, expensive browser routes, and collector traffic are rate-limited. Payload sizes, Argon2 concurrency, and retained record counts are bounded. |
 
 ## Controls
 
@@ -36,7 +36,7 @@ This review covers the local Windows app, the hosted Flask routes and the suppli
 ## Remaining risks
 
 - This configuration is sized for a supervised pilot. Rate limits are per worker and reset on restart. Retain one Gunicorn worker and one Render instance. An internet-facing service still needs abuse monitoring, backup monitoring, and capacity testing.
-- Email ownership verification, password recovery, MFA, and administrator-managed account recovery are pending. The invite limits initial access and should be distributed privately and rotated if exposed.
+- Email ownership verification, password recovery, MFA, and administrator-managed account recovery are pending. Public registration can exhaust the account limit.
 - A valid collector controls the telemetry it submits for its own account. Its token can be revoked in **My account**. Closely timed requests already accepted can finish after revocation.
 - SQLite backups, exports, process names, IP addresses, and analyst notes are sensitive. Protect them with operational permissions and encrypted off-host storage. Hosted mode supports small, bounded retention on one persistent disk.
 - Dependencies, vendored JavaScript, OS packages, and Render infrastructure require ongoing advisory review. The audit is a point-in-time check.
@@ -44,7 +44,7 @@ This review covers the local Windows app, the hosted Flask routes and the suppli
 ## Render deployment checks
 
 1. Grant the Render GitHub integration access to the private repository and verify the Free plan.
-2. Set the hosted secret, invite code, and SQLite path through Render. Free instance storage is temporary and should only hold demonstration data.
+2. Set the hosted secret and SQLite path through Render. Free instance storage is temporary and should only hold demonstration data.
 3. Verify HTTP redirects to HTTPS, the certificate matches the hostname, `/healthz` returns 200, and the secure session cookie and HSTS appear through Render’s edge.
 4. Register two independent test accounts, upload an authorized sample to one, and confirm that its connection and report data are absent in the other.
 5. Back up the database and exercise a restore in a separate environment before accepting operational data.

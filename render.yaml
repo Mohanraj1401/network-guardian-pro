@@ -18,8 +18,6 @@ services:
         value: /tmp/network-guardian/guardian.sqlite3
       - key: NG_SECRET_KEY
         generateValue: true
-      - key: NG_INVITE_CODE
-        sync: false
       - key: OPENBLAS_NUM_THREADS
         value: "1"
       - key: OMP_NUM_THREADS

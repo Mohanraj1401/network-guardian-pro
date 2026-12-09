@@ -24,10 +24,10 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                     "-keyout", key, "-out", cert, "-days", "1", "-subj", "/CN=localhost",
                     "-addext", "subjectAltName=DNS:localhost"], check=True, capture_output=True)
-    invite, password = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    password = secrets.token_urlsafe(32)
     env = os.environ | {"NG_HOSTED": "1", "NG_DATABASE": tmp + "/guardian.sqlite3",
-                        "NG_PUBLIC_HOST": "localhost", "NG_SECRET_KEY": secrets.token_urlsafe(48),
-                        "NG_INVITE_CODE": invite}
+                        "NG_PUBLIC_HOST": "localhost", "NG_SECRET_KEY": secrets.token_urlsafe(48)}
+    env.pop("NG_INVITE_CODE", None)
     blueprint = yaml.safe_load(Path("render.yaml").read_text(encoding="utf-8"))
     service = next(item for item in blueprint["services"] if item["name"] == "guardianpro")
     command = shlex.split(service["startCommand"].replace("$PORT", str(port)))
@@ -61,7 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
             email = "smoke@example.test"
             registration = browser.post(origin + "/register", timeout=5, allow_redirects=False,
                                         data={"csrf": token(form), "email": email, "name": "Smoke Analyst",
-                                              "password": password, "confirm_password": password, "invite": invite})
+                                              "password": password, "confirm_password": password})
             assert registration.status_code == 302
             form = browser.get(origin + "/login", timeout=5)
             sign_in = browser.post(origin + "/login", timeout=5, allow_redirects=False,

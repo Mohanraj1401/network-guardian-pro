@@ -52,7 +52,7 @@ def create_app(overrides=None):
     hosted = os.getenv("NG_HOSTED") == "1"
     app.config.from_mapping(
         HOSTED=hosted, SECRET_KEY=os.getenv("NG_SECRET_KEY"),
-        INVITE_CODE=os.getenv("NG_INVITE_CODE"), PUBLIC_HOST=os.getenv("NG_PUBLIC_HOST") or os.getenv("RENDER_EXTERNAL_HOSTNAME"),
+        PUBLIC_HOST=os.getenv("NG_PUBLIC_HOST") or os.getenv("RENDER_EXTERNAL_HOSTNAME"),
         DATABASE=os.getenv("NG_DATABASE") or (None if hosted else str(Path(app.instance_path) / "guardian.sqlite3")),
         ABUSEIPDB_API_KEY=os.getenv("ABUSEIPDB_API_KEY"),
         SESSION_COOKIE_NAME="ng_session", SESSION_COOKIE_HTTPONLY=True,
@@ -68,11 +68,9 @@ def create_app(overrides=None):
     if not app.config["DATABASE"]:
         raise RuntimeError("Set NG_DATABASE to a writable SQLite file path.")
     if hosted:
-        hostname, invite = app.config["PUBLIC_HOST"], app.config["INVITE_CODE"]
+        hostname = app.config["PUBLIC_HOST"]
         if not hostname or not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{1,252}", hostname):
             raise RuntimeError("Set NG_PUBLIC_HOST to the public hostname or deploy on Render.")
-        if not invite or len(invite) < 24:
-            raise RuntimeError("Set NG_INVITE_CODE to a random value of at least 24 characters.")
         trusted_hosts = [hostname, "localhost", "127.0.0.1", "[::1]"]
         render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME")
         if render_host and render_host != hostname:
@@ -210,12 +208,9 @@ def create_app(overrides=None):
             email = email_address(request.form.get("email", ""))
             name = request.form.get("name", "").strip()
             password = request.form.get("password", "")
-            invite = request.form.get("invite", "")
             if not limits.allow([(("register", request.remote_addr), 8, 600), ("registration", 60, 600)]):
                 abort(429)
-            if hosted and not hmac.compare_digest(invite.encode(), app.config["INVITE_CODE"].encode()):
-                message, status = "The registration code is incorrect.", 400
-            elif not email or not 2 <= len(name) <= 100 or not name.isprintable():
+            if not email or not 2 <= len(name) <= 100 or not name.isprintable():
                 message, status = "Enter your full name and a valid email address.", 400
             elif not 12 <= len(password) <= 512 or not password.strip() or password.casefold() == email:
                 message, status = "Use 12–512 characters and choose a password different from your email.", 400

@@ -11,7 +11,6 @@
     <label>Email<input type="email" name="email" autocomplete="username" required maxlength="254"></label>
     <label>Password<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="512" aria-describedby="password-help"><small id="password-help">Use at least 12 characters.</small></label>
     <label>Confirm password<input type="password" name="confirm_password" autocomplete="new-password" required minlength="12" maxlength="512"></label>
-    {% if hosted %}<label>Registration code<input type="password" name="invite" required maxlength="512" autocomplete="off"></label>{% endif %}
     <button class="primary">Create account</button>
     {% if hosted %}<a href="{{ url_for('login') }}">Already have an account? Sign in</a>{% endif %}
   </form>
