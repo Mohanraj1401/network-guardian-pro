@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block head %}
+<meta name="csrf-token" content="{{ csrf }}">
+<script defer src="{{ url_for('static', filename='vendor/chart.js') }}"></script>
+<script defer src="{{ url_for('static', filename='guardian.js') }}"></script>
+{% endblock %}
+{% block body %}
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="#overview"><span class="mark" aria-hidden="true">◈</span><span>Network Guardian <small>PRO</small></span></a>
+    <nav aria-label="Dashboard">
+      <a href="#overview">Overview</a><a href="#connections">Live connections</a>
+      <a href="#processes">Apps and processes</a><a href="#alerts">Security alerts</a>
+      <a href="#reputation">Check an IP address</a><a href="#dns">Domain lookups</a>
+      <a href="#anomaly">Unusual activity</a><a href="#reports">Reports</a>
+      <a href="#settings">Settings</a><a href="#about">Help</a>
+    </nav>
+    <form action="{{ url_for('logout') }}" method="post" class="account">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><span>{{ username }}</span><button>Sign out</button>
+    </form>
+  </aside>
+  <main class="workspace">
+    <header class="page-header">
+      <div><h1 id="heading">Overview</h1><p id="subtitle">Network activity on this computer</p></div>
+      <div class="page-actions"><span id="monitor-status" class="badge muted" aria-live="polite">Checking monitor</span><button id="refresh">Refresh</button></div>
+    </header>
+    <p id="feedback" role="status" hidden></p>
+    <section id="content" aria-labelledby="heading" aria-busy="true"><p>Loading dashboard…</p></section>
+  </main>
+</div>
+{% endblock %}

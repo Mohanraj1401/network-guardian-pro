@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Network Guardian PRO report</title>
+<h1>Network Guardian PRO · {{ metadata.period | title }} {{ metadata.kind }} report</h1>
+<p>Generated {{ generated }}. Window starts at Unix UTC timestamp {{ metadata.start }}.</p>
+{% if metadata.truncated %}<p>Showing the 10,000 most recent matching rows.</p>{% endif %}
+<h2>Alert summary</h2>
+<ul>{% for severity, count in metadata.alert_summary.items() %}<li>{{ severity }} {{ count }}</li>{% else %}<li>No alerts during this period.</li>{% endfor %}</ul>
+<h2>Records</h2>
+{% if records %}<table border="1"><thead><tr>{% for field in fields %}<th scope="col">{{ field.replace("_", " ") }}</th>{% endfor %}</tr></thead>
+<tbody>{% for row in records %}<tr>{% for field in fields %}<td>{{ row.get(field) if row.get(field) is not none else "" }}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% else %}<p>No records during this period.</p>{% endif %}
+</html>
