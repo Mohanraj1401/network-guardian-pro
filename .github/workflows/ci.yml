@@ -26,13 +26,13 @@ jobs:
           python -m pip check
       - name: Check Python and JavaScript syntax
         run: |
-          python -m compileall -q app scripts tests run.py wsgi.py
+          python -m compileall -q app collector_client scripts tests run.py wsgi.py
           node --check app/static/guardian.js
       - name: Run automated tests
         run: python -m pytest -q
       - name: Validate WSGI imports and exercise the hosted service
         run: python tests/hosted_smoke.py
       - name: Scan Python source
-        run: python -m bandit -q -r app scripts run.py wsgi.py
+        run: python -m bandit -q -r app collector_client scripts run.py wsgi.py
       - name: Audit Python dependencies
         run: python -m pip_audit --local --strict --progress-spinner off

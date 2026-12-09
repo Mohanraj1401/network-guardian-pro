@@ -1,10 +1,14 @@
 from io import BytesIO
+import json
+from urllib.parse import urlencode
+from zipfile import ZipFile
 
 import pytest
 from sqlalchemy import select, update
 
 from app import create_app
-from app.models import Account, Setting, WebSession, database, utc_now
+from app.models import Account, PairingTicket, Setting, WebSession, database, utc_now
+from collector_client.desktop import pairing_code
 from werkzeug.security import generate_password_hash
 
 
@@ -150,3 +154,46 @@ def test_session_expires_on_server(hosted):
     with hosted.extensions["sessions"].begin() as db:
         db.execute(update(WebSession).values(expires=utc_now() - 1))
     assert client.get("/api/overview", base_url=ORIGIN).status_code == 401
+
+
+def test_windows_bundle_and_one_time_pairing(hosted):
+    browser, collector = hosted.test_client(), hosted.test_client()
+    assert browser.get("/api/collector/windows", base_url=ORIGIN).status_code == 401
+    assert register(browser, "collector@example.test").status_code == 302
+    assert login(browser, "collector@example.test").status_code == 302
+    download = browser.get("/api/collector/windows", base_url=ORIGIN)
+    assert download.status_code == 200 and "attachment" in download.headers["Content-Disposition"]
+    with ZipFile(BytesIO(download.data)) as package:
+        assert set(package.namelist()) == {
+            "Install Collector.cmd", "install.py", "desktop.py", "transport.py", "requirements.txt",
+            "Read me.txt", "socket_snapshot.py", "service.json",
+        }
+        assert json.loads(package.read("service.json")) == {"origin": ORIGIN}
+    assert browser.post("/api/collector/pairing", base_url=ORIGIN, json={}).status_code == 403
+    pairing = browser.post("/api/collector/pairing", base_url=ORIGIN, json={},
+                           headers=header(browser)).json
+    assert not browser.get("/api/profile", base_url=ORIGIN).json["collector_connected"]
+    link = "guardianpro://connect?" + urlencode({"code": pairing["code"], "origin": ORIGIN})
+    assert pairing_code(link, ORIGIN) == pairing["code"]
+    with pytest.raises(ValueError):
+        pairing_code(link, "https://different.example.test")
+    path = "/api/collector/pairing/redeem"
+    payload = {"code": pairing["code"]}
+    preview = collector.post("/api/collector/pairing/inspect", base_url=ORIGIN, json=payload)
+    assert preview.json == {"email": "collector@example.test"}
+    redeemed = collector.post(path, base_url=ORIGIN, json=payload)
+    assert redeemed.status_code == 200
+    assert collector.post(path, base_url=ORIGIN, json=payload).status_code == 401
+    assert browser.get("/api/profile", base_url=ORIGIN).json["collector_connected"]
+    response = collector.post("/api/collector/sample", base_url=ORIGIN,
+                              headers={"Authorization": "Bearer " + redeemed.json["token"]},
+                              json={"connections": [SOCKET], "truncated": False})
+    assert response.status_code == 201
+
+    expired = browser.post("/api/collector/pairing", base_url=ORIGIN, json={}, headers=header(browser)).json
+    with hosted.extensions["sessions"].begin() as db:
+        db.execute(update(PairingTicket).values(expires=utc_now() - 1))
+    assert collector.post(path, base_url=ORIGIN, json={"code": expired["code"]}).status_code == 401
+    cancelled = browser.post("/api/collector/pairing", base_url=ORIGIN, json={}, headers=header(browser)).json
+    assert browser.post("/logout", base_url=ORIGIN, headers=header(browser)).status_code == 302
+    assert collector.post(path, base_url=ORIGIN, json={"code": cancelled["code"]}).status_code == 401

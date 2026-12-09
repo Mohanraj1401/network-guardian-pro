@@ -17,6 +17,7 @@ This review covers the local Windows app, the hosted Flask routes and the suppli
 
 - Argon2id hashes passwords. Existing local scrypt hashes migrate on successful login. Email addresses are normalized and unique. Login errors use the same message for invalid credentials.
 - Hosted session cookies use `Secure`, `HttpOnly`, `SameSite=Strict`, and an eight-hour expiration. State-changing browser routes require CSRF protection. Collector uploads require a revocable bearer token whose SHA-256 digest is stored server-side.
+- The Windows collector pairs through a one-use, three-minute request bound to the active browser session. It checks the destination site's HTTPS identity and displays the verified account before the user consents to send observations. A pending pairing request leaves the existing collector credential valid.
 - Hosted responses use HSTS, CSP, frame protection, referrer restrictions and MIME sniffing protection. Flask trusts only the configured hostnames. Render terminates public TLS.
 - Inputs are validated server-side. Duplicate form, query and JSON fields are rejected. Multipart uploads are disabled. ORM queries use parameters, search wildcards are escaped, and UI data uses template escaping and DOM text nodes. CSV exports escape spreadsheet formula prefixes.
 - Hosted DNS and reputation requests use fixed HTTPS destinations without redirects. Queries do not connect to user-provided hosts or returned IP addresses. Collector input is stored as observations, and it cannot run commands on the server.

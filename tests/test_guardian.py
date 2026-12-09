@@ -44,6 +44,7 @@ def test_startup_and_schema(app):
     assert set(inspect(sessions.kw["bind"]).get_table_names()) == {
         "alerts", "alert_events", "connections", "dns_events", "monitoring_sessions",
         "processes", "reputation_cache", "settings", "snapshots", "accounts", "web_sessions",
+        "collector_pairing_tickets",
     }
     with sessions() as db:
         assert db.scalar(select(Alert)) is None

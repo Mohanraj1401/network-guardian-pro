@@ -230,11 +230,11 @@ async function overview(version) {
       c.peers || [], "No remote peers observed.")));
   const start = panel("Where to start",
     node("p", data.sampled ? "Check which programs are connecting, or review alerts for activity worth a closer look."
-      : hosted ? "Connect a collector to see network activity from a computer you monitor."
+      : hosted ? "Connect a Windows computer to see its live network activity here."
         : "The dashboard will show network activity after the monitor completes its first check."),
     node("div", undefined, "links"));
   start.classList.add("start-panel");
-  if (hosted && !data.sampled) start.lastElementChild.append(routeLink("profile", "Connect a collector"));
+  if (hosted && !data.sampled) start.lastElementChild.append(routeLink("profile", "Connect this computer"));
   else start.lastElementChild.append(routeLink("connections", "See live connections"), routeLink("alerts", "Review alerts"));
   content.replaceChildren(start, cards, columns, lower, node("p",
     data.sampled ? "Network activity last checked " + stamp(data.sampled) : "Waiting for the first network check.", "hint"));
@@ -462,35 +462,36 @@ async function profileView(version) {
     table([["Field", row => row[0]], ["Value", row => row[1]]], [["Full name", profile.name], ["Email", profile.email]])));
   if (!profile.hosted) return;
 
-  const result = node("div");
-  const tokenStatus = node("p", profile.collector_connected ? "A collector token is active." : "No collector token yet.");
-  const issue = button(profile.collector_connected ? "Replace collector token" : "Create collector token", async () => {
-    const data = await request("/collector/token", "POST", {});
+  const result = node("div", undefined, "connection-result");
+  result.setAttribute("aria-live", "polite");
+  const connect = button("Connect this computer", async () => {
+    const pairing = await request("/collector/pairing", "POST", {});
     if (version !== revision) return;
-    const [label, input] = control("input", "token", data.token, "Collector token");
-    input.readOnly = true;
-    input.autocomplete = "off";
-    result.replaceChildren(label, node("p", "Copy this token now. This page only shows it once.", "hint"));
-    input.select();
-    tokenStatus.textContent = "A collector token is active.";
-    issue.textContent = "Replace collector token";
-    revoke.disabled = false;
+    const link = node("a", "Open Windows collector");
+    const query = new URLSearchParams({ origin: pairing.origin, code: pairing.code });
+    link.href = "guardianpro://connect?" + query;
+    result.replaceChildren(node("p", "Approve the connection in the collector window. If it didn’t open, use the link below.", "hint"), link);
+    window.location.assign(link.href);
   });
-  const revoke = button("Revoke token", async () => {
+  connect.classList.add("primary");
+  const disconnect = button("Disconnect computer", async () => {
     await request("/collector/token", "DELETE");
     if (version === revision) {
-      result.replaceChildren();
       await profileView(version);
+      showFeedback("Computer disconnected.");
     }
   });
-  revoke.disabled = !profile.collector_connected;
+  disconnect.disabled = !profile.collector_connected;
+  const installer = node("a", "Download Windows setup");
+  installer.href = "/api/collector/windows";
   const actions = node("div", undefined, "links");
-  actions.append(issue, revoke);
-  content.append(panel("Connect a collector",
-    node("p", "Run the collector from the project folder on a computer you own or have permission to monitor."),
-    node("p", "Set NG_COLLECTOR_TOKEN in that computer’s shell to the token below, then run the collector command."),
-    node("pre", "python scripts/collector.py " + location.origin),
-    tokenStatus, actions, result));
+  actions.append(connect, installer);
+  if (profile.collector_connected) actions.append(disconnect);
+  content.append(panel("Connect this computer",
+    node("p", "Install the collector once on Windows, then connect from this page whenever you want to monitor."),
+    actions,
+    node("p", "First time? Extract the download and open Install Collector.cmd. The setup uses Python for Windows.", "hint"),
+    result));
 }
 
 async function navigate() {

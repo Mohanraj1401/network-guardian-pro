@@ -2,10 +2,8 @@ from collections import Counter
 from hashlib import sha256
 import ipaddress
 import json
-import socket
 from threading import Event, Thread
 
-import psutil
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert
 
@@ -14,47 +12,7 @@ from .dns_windows import SOURCE as WINDOWS_DNS, collect_dns
 from .models import (Alert, Connection, DNS, Process, Reputation, Run, Snapshot,
                      active_settings, trim_history, utc_now)
 from .settings import DEFAULTS, LEVELS
-
-
-def collect():
-    sockets = psutil.net_connections(kind="inet")
-    listeners = {(s.laddr.ip, s.laddr.port) for s in sockets if s.status == psutil.CONN_LISTEN}
-    processes = {}
-    rows = []
-    for conn in sockets:
-        if not conn.laddr:
-            continue
-        pid = conn.pid
-        if pid is not None and pid not in processes:
-            details = {"pid": pid, "name": None, "executable": None, "status": None,
-                       "started": None, "connections": 0}
-            try:
-                process = psutil.Process(pid)
-                details.update(process.as_dict(attrs=["name", "status"], ad_value=None))
-                details["started"] = process.create_time()
-                details["executable"] = process.exe()
-            except (psutil.Error, OSError):
-                pass
-            processes[pid] = details
-        if pid in processes:
-            processes[pid]["connections"] += 1
-        ip, port = conn.laddr
-        remote_ip, remote_port = conn.raddr if conn.raddr else (None, None)
-        protocol = "TCP" if conn.type == socket.SOCK_STREAM else "UDP"
-        direction = "unknown"
-        if protocol == "TCP" and remote_ip:
-            # Match an observed wildcard listener.
-            wildcard = "::" if ":" in ip else "0.0.0.0"  # nosec B104
-            if (ip, port) in listeners or (wildcard, port) in listeners:
-                direction = "inbound inferred"
-            elif conn.status == "SYN_SENT" or port >= 49152 > remote_port:
-                direction = "outbound inferred"
-        process = processes.get(pid, {})
-        rows.append({"local_ip": ip, "local_port": port, "remote_ip": remote_ip,
-                     "remote_port": remote_port, "state": conn.status, "protocol": protocol,
-                     "pid": pid, "process": process.get("name"), "process_started": process.get("started"),
-                     "direction": direction})
-    return rows, processes
+from .socket_snapshot import collect
 
 
 def identity(row):

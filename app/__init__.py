@@ -109,7 +109,7 @@ def create_app(overrides=None):
             return None
         if any(len(values) > 1 for _, values in request.args.lists()):
             abort(400, "Duplicate query parameters are not accepted.")
-        if request.endpoint == "sensor.ingest":
+        if request.endpoint in {"sensor.ingest", "sensor.inspect_pairing", "sensor.redeem_pairing"}:
             return None
         if request.mimetype == "multipart/form-data":
             abort(415)

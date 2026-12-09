@@ -8,7 +8,11 @@ The application serves the API on the same origin as the dashboard. After regist
 | GET | `/api/status` | Collector status and last heartbeat |
 | GET | `/healthz` | Public liveness and account database connectivity |
 | GET | `/api/profile` | Account name, email, and collector token presence |
-| POST | `/api/collector/token` | Hosted mode. Issue a token and replace the previous token. |
+| GET | `/api/collector/windows` | Hosted mode. Download the Windows setup ZIP for the configured host. |
+| POST | `/api/collector/pairing` | Hosted mode. Create a one-time pairing request for the signed-in account. |
+| POST | `/api/collector/pairing/inspect` | Collector supplies `{"code":"..."}` to verify the destination account before consent. |
+| POST | `/api/collector/pairing/redeem` | After consent, exchange the same one-time code for an upload credential. |
+| POST | `/api/collector/token` | Developer API. Issue a credential and replace the previous one. |
 | DELETE | `/api/collector/token` | Hosted mode. Revoke the active token. |
 | POST | `/api/collector/sample` | Hosted mode. Bearer-token-only ingest. |
 | GET | `/api/connections` | `q`, `pid`, `history=1`, `limit` |
@@ -30,3 +34,5 @@ List endpoints return `{"items":[...]}`. The default limit is 100, or 30 for ano
 An unauthenticated API request receives 401. Invalid input returns 400 or 415, a missing or invalid CSRF token returns 403, and an unknown record returns 404. Errors are JSON objects with an `error` string. A successful report returns an attachment and the `X-Report-Truncated` header.
 
 The collector sends a JSON object with a `connections` array and a Boolean `truncated` flag. The scoped credential goes in `Authorization: Bearer <collector-token>`. An accepted upload returns HTTP 201 with the number of accepted sockets. The collector token grants upload access only. A valid token may submit one sample per minute with up to 1,000 rows and a maximum request size of 512 KiB.
+
+Pairing requests expire after three minutes, after browser logout, or when replaced by a newer request for the same account. Inspection does not consume the code or replace the existing collector. Redemption consumes the code and replaces the prior upload credential.

@@ -72,8 +72,12 @@ with tempfile.TemporaryDirectory() as tmp:
             profile = browser.get(origin + "/api/profile", timeout=5)
             assert profile.ok and profile.json()["email"] == email
             csrf = re.search(r'name="csrf-token" content="([^"]+)', page.text).group(1)
-            credential = browser.post(origin + "/api/collector/token", timeout=5, json={},
-                                      headers={"X-CSRF-Token": csrf}).json()["token"]
+            pairing = browser.post(origin + "/api/collector/pairing", timeout=5, json={},
+                                   headers={"X-CSRF-Token": csrf}).json()
+            redemption = requests.post(origin + "/api/collector/pairing/redeem", timeout=5,
+                                       json={"code": pairing["code"]}, verify=str(cert))
+            assert redemption.ok
+            credential = redemption.json()["token"]
             agent_env = env | {"NG_COLLECTOR_TOKEN": credential, "REQUESTS_CA_BUNDLE": str(cert)}
             subprocess.run([sys.executable, "scripts/collector.py", origin, "--once"], env=agent_env,
                            timeout=35, check=True)

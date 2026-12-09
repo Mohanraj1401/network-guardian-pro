@@ -75,7 +75,14 @@ The [Blueprint](render.yaml) names the existing Free `guardianpro` service and s
 
 ### Verify the deployed dashboard
 
-Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, and password. Sign in and open **My account** to create a collector token. On a computer you are authorized to monitor, install the dependencies and set `NG_COLLECTOR_TOKEN` in your shell. Run the HTTPS collector command shown in **My account**, with `--once` for a single sample. Confirm that Overview reports the new sample.
+Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, and password, then sign in. The browser needs the Windows collector to read system-wide connection and process information.
+
+1. On a Windows computer you are authorized to monitor, open **My account → Download Windows setup**.
+2. Extract the ZIP and open **Install Collector.cmd**. The one-time setup requires a full Windows Python installation with the `py` launcher (Python 3.12 recommended). The setup installs the collector for the current Windows user and registers the button's link handler.
+3. Return to **My account** and select **Connect this computer**. Allow the browser to open Network Guardian PRO. Confirm the destination account shown in the Windows prompt. If the browser did not open the collector, use the **Open Windows collector** link on the page.
+4. Keep the collector window open. Overview updates after the first sample. Click **Stop monitoring** in the Windows app to stop sending, or **Disconnect computer** on the website to revoke the connection from your account.
+
+The website and collector handle the connection credential automatically. A successful connection replaces the previous collector for that account. Linux and macOS collectors can still use the developer API and `scripts/collector.py` with a credential supplied through `NG_COLLECTOR_TOKEN`. See [API.md](API.md).
 
 The hosted dashboard has no network data until a collector sends a sample. It does not sample the hosting environment. The collector sends socket endpoints, protocol, state, direction estimate, and available process IDs and names. It omits executable paths and event-log query names. It sends up to 1,000 sockets per sample, at intervals of about 65 seconds. A hosted account retains up to 300 snapshots, 3,000 alerts, 5,000 DNS events, and 10,000 investigation notes. Time-based retention can shorten the history further.
 
@@ -139,8 +146,9 @@ Tests use temporary databases and synthetic sockets. DNS and AbuseIPDB network c
 | `settings` | Monitoring preferences |
 | `accounts` | Account details, Argon2id hashes and collector token digests |
 | `web_sessions` | Server-side session digests and expiration |
+| `collector_pairing_tickets` | Short-lived, one-time Windows connection requests linked to the signed-in session |
 
-The app initializes schema version 2 automatically, enables WAL, and enforces foreign keys. A version 1 local account is migrated in place, and its scrypt hash is upgraded to Argon2id on the next successful sign-in. Local snapshot, DNS, and reputation retention defaults to seven days. Hosted telemetry is stored separately from the account database and subject to the hosted limits above.
+The app initializes or upgrades to schema version 3 automatically, enables WAL, and enforces foreign keys. A version 1 local account is migrated in place, and its scrypt hash is upgraded to Argon2id on the next successful sign-in. Local snapshot, DNS, and reputation retention defaults to seven days. Hosted telemetry is stored separately from the account database and subject to the hosted limits above.
 
 Create a backup with `python scripts/backup.py /var/data/guardian.sqlite3 /path/to/new-backup-directory`. It checks the integrity of each SQLite copy. Pause incoming collector samples and account changes for a backup that is consistent across all database files. Transfer backups to access-restricted encrypted storage outside the service disk. To restore, stop the service, move the current database files and associated WAL and SHM files to a safe location, restore the main database and its sibling `accounts` directory, then start the service and verify sign-in and tenant history. Treat backups and exports as sensitive.
 

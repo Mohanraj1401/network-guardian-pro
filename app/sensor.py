@@ -1,23 +1,28 @@
 import ipaddress
+import json
+from io import BytesIO
 import math
+from pathlib import Path
+import re
 import secrets
 from threading import Lock
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from flask import Blueprint, abort, current_app, g, jsonify, request
-from sqlalchemy import select
+from flask import Blueprint, abort, current_app, g, jsonify, request, send_file, session
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.sqlite import insert
 
 from .accounts import digest
-from .models import Account, Run, active_settings, utc_now
+from .models import Account, PairingTicket, Run, WebSession, active_settings, utc_now
 from .monitor import Monitor
 from .settings import DEFAULTS
+from .socket_snapshot import DIRECTIONS, MAX_SOCKETS, STATES
 
 sensor_api = Blueprint("sensor", __name__, url_prefix="/api/collector")
-MAX_SOCKETS = 1000
 MAX_SAMPLE_BYTES = 512 * 1024
-STATES = {"ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT",
-          "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING", "NONE", "DELETE_TCB",
-          "IDLE", "BOUND"}
-DIRECTIONS = {"unknown", "inbound inferred", "outbound inferred"}
+PAIRING_SECONDS = 180
+PAIRING_CODE = re.compile(r"[A-Za-z0-9_-]{43}")
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def integer(value, low, high):
@@ -134,7 +139,80 @@ def revoke_token():
         abort(404)
     with current_app.extensions["sessions"].begin() as db:
         db.get(Account, g.account.id).agent_digest = None
+        db.execute(delete(PairingTicket).where(PairingTicket.account_id == g.account.id))
     return "", 204
+
+
+@sensor_api.get("/windows")
+def windows_collector():
+    if not current_app.config["HOSTED"]:
+        abort(404)
+    bundle = BytesIO()
+    with ZipFile(bundle, "w", ZIP_DEFLATED) as archive:
+        for name in ("Install Collector.cmd", "install.py", "desktop.py", "transport.py", "requirements.txt", "Read me.txt"):
+            archive.write(ROOT / "collector_client" / name, name)
+        archive.write(ROOT / "app" / "socket_snapshot.py", "socket_snapshot.py")
+        archive.writestr("service.json", json.dumps({"origin": "https://" + current_app.config["PUBLIC_HOST"]}))
+    bundle.seek(0)
+    return send_file(bundle, mimetype="application/zip", as_attachment=True,
+                     download_name="Network-Guardian-Windows-Collector.zip")
+
+
+@sensor_api.post("/pairing")
+def start_pairing():
+    app = current_app
+    if not app.config["HOSTED"]:
+        abort(404)
+    if not app.extensions["limits"].allow([(("pairing", g.account.id), 8, 60)]):
+        abort(429)
+    code = secrets.token_urlsafe(32)
+    values = {"account_id": g.account.id, "session_digest": digest(session["sid"]),
+              "digest": digest(code), "expires": utc_now() + PAIRING_SECONDS}
+    with app.extensions["sessions"].begin() as db:
+        statement = insert(PairingTicket).values(**values)
+        db.execute(statement.on_conflict_do_update(
+            index_elements=[PairingTicket.account_id], set_=values))
+    return jsonify(code=code, origin="https://" + app.config["PUBLIC_HOST"], expires_in=PAIRING_SECONDS)
+
+
+def received_pairing():
+    app = current_app
+    if not app.config["HOSTED"]:
+        abort(404)
+    if not app.extensions["limits"].allow([
+        (("pairing-ip", request.remote_addr), 12, 60), ("pairing-global", 120, 60),
+    ]):
+        abort(429)
+    request.max_content_length = 1024
+    data = request.get_json()
+    code = data.get("code") if isinstance(data, dict) and set(data) == {"code"} else None
+    if not isinstance(code, str) or not PAIRING_CODE.fullmatch(code):
+        abort(400, "Invalid pairing request.")
+    now = utc_now()
+    return (PairingTicket.digest == digest(code), PairingTicket.expires > now,
+            PairingTicket.session_digest.in_(select(WebSession.digest).where(WebSession.expires > now)))
+
+
+@sensor_api.post("/pairing/inspect")
+def inspect_pairing():
+    criteria = received_pairing()
+    with current_app.extensions["sessions"]() as db:
+        email = db.scalar(select(Account.email).join(PairingTicket).where(*criteria))
+        if email is None:
+            abort(401, "This connection request has expired or was already used.")
+        return jsonify(email=email)
+
+
+@sensor_api.post("/pairing/redeem")
+def redeem_pairing():
+    criteria = received_pairing()
+    token = secrets.token_urlsafe(32)
+    with current_app.extensions["sessions"].begin() as db:
+        account_id = db.scalar(delete(PairingTicket).where(*criteria).returning(PairingTicket.account_id))
+        if account_id is None:
+            abort(401, "This connection request has expired or was already used.")
+        db.get(Account, account_id).agent_digest = digest(token)
+    return jsonify(token=token)
 
 
 @sensor_api.post("/sample")

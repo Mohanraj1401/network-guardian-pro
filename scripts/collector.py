@@ -9,8 +9,7 @@ from urllib.parse import urlsplit
 import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from app.monitor import collect
-from app.sensor import DIRECTIONS, MAX_SOCKETS, STATES
+from collector_client.transport import send_sample
 
 
 def public_origin(value):
@@ -22,24 +21,9 @@ def public_origin(value):
 
 
 def send(client, origin, token):
-    sockets, _ = collect()
-    for row in sockets:
-        if row["state"] not in STATES:
-            row["state"] = "NONE"
-        if row["direction"] not in DIRECTIONS:
-            row["direction"] = "unknown"
-        for key in ("local_ip", "remote_ip"):
-            if row[key]:
-                row[key] = row[key].split("%")[0]
-        if row["process"]:
-            row["process"] = "".join(letter for letter in row["process"] if letter.isprintable())[:128] or None
-    response = client.post(origin + "/api/collector/sample",
-                           headers={"Authorization": "Bearer " + token},
-                           json={"connections": sockets[:MAX_SOCKETS], "truncated": len(sockets) > MAX_SOCKETS},
-                           timeout=(5, 30), allow_redirects=False)
-    status = response.status_code
+    status, count = send_sample(client, origin, token)
     if status == 201:
-        print(f"Sent {min(len(sockets), MAX_SOCKETS)} sockets.", flush=True)
+        print(f"Sent {count} sockets.", flush=True)
     elif status in {401, 403}:
         raise SystemExit("The collector token was rejected. Check it in your profile.")
     else:
@@ -54,7 +38,7 @@ def main():
     args = parser.parse_args()
     token = os.getenv("NG_COLLECTOR_TOKEN")
     if not token or len(token) != 43:
-        parser.error("Set NG_COLLECTOR_TOKEN to the token generated on your profile page.")
+        parser.error("Set NG_COLLECTOR_TOKEN to a collector credential.")
     with requests.Session() as client:
         while True:
             try:

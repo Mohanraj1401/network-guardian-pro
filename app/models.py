@@ -113,6 +113,14 @@ class WebSession(Base):
     expires: Mapped[int] = mapped_column(index=True)
 
 
+class PairingTicket(Base):
+    __tablename__ = "collector_pairing_tickets"
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), primary_key=True)
+    session_digest: Mapped[str] = mapped_column(ForeignKey("web_sessions.digest", ondelete="CASCADE"), index=True)
+    digest: Mapped[str] = mapped_column(unique=True)
+    expires: Mapped[int]
+
+
 def database(path):
     engine = create_engine(URL.create("sqlite", database=str(path)), connect_args={"timeout": 10}, hide_parameters=True)
 
@@ -123,11 +131,11 @@ def database(path):
     with engine.connect() as connection:
         connection.exec_driver_sql("PRAGMA journal_mode=WAL")
         version = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
-        if version not in (0, 1, 2):
+        if version not in (0, 1, 2, 3):
             raise RuntimeError("Unsupported SQLite schema version")
-        if version < 2:
+        if version < 3:
             Base.metadata.create_all(connection)
-            connection.exec_driver_sql("PRAGMA user_version=2")
+            connection.exec_driver_sql("PRAGMA user_version=3")
             connection.commit()
     return sessionmaker(engine, expire_on_commit=False)
 

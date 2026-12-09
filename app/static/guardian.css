@@ -31,6 +31,8 @@ button:disabled { opacity:.6; cursor:wait }
 .start-panel p { color:var(--dim); margin-bottom:12px }
 .start-panel .links a { padding:6px 10px; border:1px solid #376065; border-radius:7px; text-decoration:none }
 .start-panel .links a:hover { background:#173e46 }
+.connection-result { margin-top:12px }
+.links { align-items:center }
 .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; margin-bottom:16px }
 .metric { margin:0 }
 .metric strong { display:block; font-size:31px; line-height:1.25; margin-top:5px }

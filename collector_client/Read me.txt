@@ -1,0 +1,13 @@
+NETWORK GUARDIAN PRO WINDOWS COLLECTOR
+
+1. Extract the ZIP to a folder. Do not run the installer inside the ZIP preview.
+2. Open Install Collector.cmd. The setup uses an existing full Python 3 installation
+   with the Windows Python launcher and installs two packages for your Windows user.
+3. Return to My account on the dashboard and click Connect this computer.
+4. Allow the browser to open the collector and confirm on your computer.
+5. Keep the collector window open while you want to monitor. Close it or click
+   Stop monitoring to stop.
+
+Only monitor computers you own or are authorized to monitor.
+The tool sends connection addresses, ports and available process names and IDs to
+the dashboard it was downloaded from. It leaves your firewall untouched.
