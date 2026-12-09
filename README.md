@@ -1,6 +1,6 @@
 # Network Guardian PRO
 
-Network Guardian PRO is a host-based network monitoring and threat triage application. It samples TCP and UDP sockets, correlates visible process metadata, and stores observations and investigations in SQLite. Its authenticated dashboard runs on the monitored host.
+Network Guardian PRO is a host-based network monitoring and threat triage application. It samples TCP and UDP sockets, correlates visible process metadata, and stores observations and investigations in SQLite. Run it locally on a monitored computer or deploy a hosted dashboard that receives samples from authorized collectors.
 
 ## Features
 
@@ -21,7 +21,7 @@ AbuseIPDB (optional) → Reputation cache → Rules
 SQLite → Flask JSON API → Dashboard / downloads
 ```
 
-The Waitress server and a background collector run in a single process. SQLAlchemy manages SQLite sessions and writes each snapshot and its alerts in one transaction. Bootstrap and Chart.js assets are served locally with their license notices. Controls and tables use browser-native HTML and JavaScript.
+Local mode uses Waitress and a background collector in one process. Hosted mode uses Gunicorn and a separate collector on the monitored computer. Each hosted account has its own telemetry database, and the application selects that database from the authenticated identity. SQLAlchemy writes each snapshot and its alerts in one transaction. Bootstrap and Chart.js assets are served locally with their license notices.
 
 ## Installation
 
@@ -49,6 +49,33 @@ python3 -m venv .venv
 
 Open [the local dashboard](http://127.0.0.1:8081) and select **Create account** with your email address and a password of at least 12 characters. Then sign in with the registered email and password. Registration is available only until the local account is created. Stop the process with Ctrl+C. Use one collector process per database file.
 
+## Deploy on Render
+
+The Blueprint provisions one paid 0.5 CPU, 512 MB web service and a 5 GB persistent disk. Confirm the current cost in Render before applying it. The disk holds the account database at `/var/data/guardian.sqlite3` and tenant databases in `/var/data/accounts`. This deployment is designed for one instance, one Gunicorn worker, and a small invite-only portfolio pilot.
+
+1. In the Render Dashboard, choose **New → Blueprint** and connect GitHub. Grant Render access to the private `network-guardian-pro` repository, select `main`, and use the root `render.yaml`.
+2. Set `NG_INVITE_CODE` to a random secret of at least 24 characters. Generate one locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Share it privately with the people invited to register.
+3. Review the service plan and disk charges, then apply the Blueprint. Wait for the service to show as live. Open the actual HTTPS URL shown on the service page. Render provides TLS and redirects HTTP to HTTPS. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disk documentation](https://render.com/docs/disks) · [Render TLS](https://render.com/docs/tls)
+4. Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, password, and invite code. Sign in, then open **My account** and create a collector token.
+5. On a computer you are authorized to monitor, install the project dependencies. Set `NG_COLLECTOR_TOKEN` in that shell to the token generated in **My account**. Run the command shown there, for example `python scripts/collector.py https://YOUR-SERVICE.onrender.com`. Use `--once` to verify a single sample. Review the overview and confirm the sample time advances while the collector is running.
+
+The hosted dashboard has no network data until a collector sends a sample. It does not sample the hosting environment. The collector sends socket endpoints, protocol, state, direction estimate, and available process IDs and names. It omits executable paths and event-log query names. It sends up to 1,000 sockets per sample, at intervals of about 65 seconds. A hosted account retains up to 300 snapshots, 3,000 alerts, 5,000 DNS events, and 10,000 investigation notes. Time-based retention can shorten the history further.
+
+### Render environment
+
+| Variable | Value |
+| --- | --- |
+| `NG_HOSTED` | Required. The Blueprint sets `1`. |
+| `NG_DATABASE` | Required. The Blueprint sets the persistent disk path. |
+| `NG_SECRET_KEY` | Required. Render generates this automatically from the Blueprint. |
+| `NG_INVITE_CODE` | Required. Set a random value of at least 24 characters when applying the Blueprint. |
+| `RENDER_EXTERNAL_HOSTNAME` and `PORT` | Supplied by Render. |
+| `PYTHON_VERSION` | Supplied by the Blueprint. |
+| `NG_PUBLIC_HOST` | Optional custom domain, without scheme or path. Required for non-Render hosting without `RENDER_EXTERNAL_HOSTNAME`. |
+| `ABUSEIPDB_API_KEY` | Optional. Add through the Environment tab. Hosted IP checks are manual and share the provider quota. |
+
+The hosted app sets secure cookies and HSTS. Keep Gunicorn behind Render’s HTTPS proxy and keep one worker and one instance. Check Render’s logs and health events when a deployment fails. Hosted domain lookups send the domain to a fixed public DNS resolver. The country field comes from AbuseIPDB. Password reset and verification emails require an email provider and are currently unavailable.
+
 ## Configuration
 
 | Variable | Purpose |
@@ -72,7 +99,10 @@ Linux deployments can submit names from an authorized resolver log integration t
 Activate your virtual environment or use its interpreter directly.
 
 ```text
+python -m pip install -r requirements-dev.txt
 python -m pytest -q
+python -m bandit -q -r app scripts run.py wsgi.py
+python -m pip_audit --local --strict
 ```
 
 Tests use temporary databases and synthetic sockets. DNS and AbuseIPDB network calls use mocks.
@@ -89,9 +119,13 @@ Tests use temporary databases and synthetic sockets. DNS and AbuseIPDB network c
 | `alert_events` | Investigation decisions and notes |
 | `reputation_cache` | Cached public IP reputation |
 | `dns_events` | DNS evidence with source and external event reference when available |
-| `settings` | Monitoring preferences and the local account email and password hash |
+| `settings` | Monitoring preferences |
+| `accounts` | Account details, Argon2id hashes and collector token digests |
+| `web_sessions` | Server-side session digests and expiration |
 
-The app initializes schema version 1 automatically, enables WAL and enforces foreign keys. Snapshot, DNS, and reputation retention defaults to seven days. Alerts and analyst notes are retained for investigation. SQLite can reuse freed space after retention cleanup. Stop the app before copying the database for a file-based backup, or use SQLite's online backup facility. Protect access to the database, its directory, exports, and `.env` with OS permissions.
+The app initializes schema version 2 automatically, enables WAL, and enforces foreign keys. A version 1 local account is migrated in place, and its scrypt hash is upgraded to Argon2id on the next successful sign-in. Local snapshot, DNS, and reputation retention defaults to seven days. Hosted telemetry is stored separately from the account database and subject to the hosted limits above.
+
+Create a backup with `python scripts/backup.py /var/data/guardian.sqlite3 /path/to/new-backup-directory`. It checks the integrity of each SQLite copy. Pause incoming collector samples and account changes for a backup that is consistent across all database files. Transfer backups to access-restricted encrypted storage outside the service disk. To restore, stop the service, move the current database files and associated WAL and SHM files to a safe location, restore the main database and its sibling `accounts` directory, then start the service and verify sign-in and tenant history. Treat backups and exports as sensitive.
 
 ## Screenshots
 
@@ -106,8 +140,8 @@ After signing in, capture **Overview** after at least two polls, **Live Connecti
 - **No reputation result.** With no key, lookups return a disabled state. The provider can also return unavailable or backoff. Reputation reflects third-party reports and should be confirmed in context.
 - **No anomaly score.** The model requires 40 usable snapshots and at least five distinct feature vectors. Rule alerts continue while the baseline is forming or the model is unavailable.
 - **Large reports.** Exports contain up to 10,000 matching records. JSON, HTML, and response headers mark truncation. Alert summaries cover deduplicated alerts last seen in the time window. The occurrence counter is lifetime per alert and can include earlier observations.
-- **Sensitive local data.** Collect only on authorized hosts. The application uses one local analyst account and loopback HTTP by default. SQLite and exports contain sensitive telemetry and are readable by accounts with filesystem access. The app makes no firewall changes.
+- **Sensitive network data.** Collect only on authorized hosts. Local mode uses one account and loopback HTTP. Hosted mode uses invite-only accounts and HTTPS. SQLite and exports contain sensitive telemetry and are readable by accounts with filesystem access. The app makes no firewall changes.
 
 ## Future improvements
 
-Add Linux resolver adapters, cursor-based history pagination and exports, per-user investigation attribution, and schema migrations for future releases.
+Add verified email and password recovery, centralized PostgreSQL storage for multi-instance deployments, and Linux resolver adapters. See [the security audit](SECURITY_AUDIT.md) for deployment checks and known risks.

@@ -4,8 +4,9 @@ const content = document.querySelector("#content");
 const feedback = document.querySelector("#feedback");
 const monitorStatus = document.querySelector("#monitor-status");
 const csrf = document.querySelector('meta[name="csrf-token"]').content;
+const hosted = document.querySelector('meta[name="guardian-hosted"]').content === "1";
 const screens = {
-  overview: ["Overview", "Network activity on this computer"],
+  overview: ["Overview", hosted ? "Network activity from your connected collector" : "Network activity on this computer"],
   connections: ["Live connections", "See which programs are using the network and where they connect."],
   processes: ["Apps and processes", "See the programs using the network and their recent connections."],
   reputation: ["Check an IP address", "See whether other people have reported a public IP address to AbuseIPDB."],
@@ -14,6 +15,7 @@ const screens = {
   anomaly: ["Unusual activity", "See when this computer’s network activity differs from its recent pattern."],
   reports: ["Reports", "Export stored observations and security alerts"],
   settings: ["Settings", "Monitoring, detection and retention configuration"],
+  profile: ["My account", "Your sign-in details and collector connection"],
   about: ["Help", "Using Network Guardian PRO"],
 };
 const alertNames = {
@@ -107,8 +109,9 @@ async function attempt(element, action) {
 
 async function request(path, method = "GET", data) {
   const options = { method, credentials: "same-origin" };
+  if (method !== "GET") options.headers = { "X-CSRF-Token": csrf };
   if (data !== undefined) {
-    options.headers = { "Content-Type": "application/json", "X-CSRF-Token": csrf };
+    options.headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(data);
   }
   const response = await fetch("/api" + path, options);
@@ -120,7 +123,7 @@ async function request(path, method = "GET", data) {
     const detail = await response.json().catch(() => ({}));
     throw new Error(detail.error || "Request failed.");
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 
 function stamp(value) {
@@ -227,12 +230,15 @@ async function overview(version) {
       c.peers || [], "No remote peers observed.")));
   const start = panel("Where to start",
     node("p", data.sampled ? "Check which programs are connecting, or review alerts for activity worth a closer look."
-      : "The dashboard will show network activity after the monitor completes its first check."),
+      : hosted ? "Connect a collector to see network activity from a computer you monitor."
+        : "The dashboard will show network activity after the monitor completes its first check."),
     node("div", undefined, "links"));
   start.classList.add("start-panel");
-  start.lastElementChild.append(routeLink("connections", "See live connections"), routeLink("alerts", "Review alerts"));
+  if (hosted && !data.sampled) start.lastElementChild.append(routeLink("profile", "Connect a collector"));
+  else start.lastElementChild.append(routeLink("connections", "See live connections"), routeLink("alerts", "Review alerts"));
   content.replaceChildren(start, cards, columns, lower, node("p",
     data.sampled ? "Network activity last checked " + stamp(data.sampled) : "Waiting for the first network check.", "hint"));
+  if (c.truncated) content.append(node("p", "The collector reached its sample limit. Some connections are missing from these totals.", "hint"));
 }
 
 async function listView(kind, version) {
@@ -262,7 +268,7 @@ async function listView(kind, version) {
   function render(items) {
     if (kind === "alerts") return alertTable(items);
     if (kind === "connections") return table([
-      ["Last seen", item => stamp(item.timestamp)], ["This computer", item => endpoint(item.local_ip, item.local_port)],
+      ["Last seen", item => stamp(item.timestamp)], [hosted ? "Monitored computer" : "This computer", item => endpoint(item.local_ip, item.local_port)],
       ["Other address", item => endpoint(item.remote_ip, item.remote_port)], ["Protocol", "protocol"], ["State", "state"],
       ["Direction", "direction"], ["PID", "pid"], ["Process", "process"], ["First seen", item => stamp(item.first_seen)],
       ["Risk", item => item.high_risk ? "High risk" : "—"],
@@ -409,6 +415,7 @@ async function settingsView(version) {
   const grid = node("div", undefined, "form-grid");
   const inputs = new Map();
   for (const [key, label] of Object.entries(settingsLabels)) {
+    if (hosted && ["interval", "auto_reputation", "windows_dns"].includes(key)) continue;
     const value = response.settings[key];
     const [wrapper, input] = key === "minimum_severity" ?
       selectInput(key, label, ["LOW", "MEDIUM", "HIGH", "CRITICAL"].map(v => [v, v])) :
@@ -442,9 +449,48 @@ async function settingsView(version) {
     });
   });
   content.replaceChildren(panel("Monitor configuration",
-    node("p", "Use commas between list entries. Automatic reputation checks send public peer IPs to AbuseIPDB.", "hint"), form),
+    node("p", hosted ? "Use commas between list entries. A connected collector sends about one sample per minute."
+      : "Use commas between list entries. Automatic reputation checks send public peer IPs to AbuseIPDB.", "hint"), form),
     panel("Deployment configuration", node("p", "AbuseIPDB key " + (response.reputation_configured ? "configured" : "unconfigured") +
       ". Manage credentials and the SQLite path through environment variables.")));
+}
+
+async function profileView(version) {
+  const profile = await request("/profile");
+  if (version !== revision) return;
+  content.replaceChildren(panel("Account details",
+    table([["Field", row => row[0]], ["Value", row => row[1]]], [["Full name", profile.name], ["Email", profile.email]])));
+  if (!profile.hosted) return;
+
+  const result = node("div");
+  const tokenStatus = node("p", profile.collector_connected ? "A collector token is active." : "No collector token yet.");
+  const issue = button(profile.collector_connected ? "Replace collector token" : "Create collector token", async () => {
+    const data = await request("/collector/token", "POST", {});
+    if (version !== revision) return;
+    const [label, input] = control("input", "token", data.token, "Collector token");
+    input.readOnly = true;
+    input.autocomplete = "off";
+    result.replaceChildren(label, node("p", "Copy this token now. This page only shows it once.", "hint"));
+    input.select();
+    tokenStatus.textContent = "A collector token is active.";
+    issue.textContent = "Replace collector token";
+    revoke.disabled = false;
+  });
+  const revoke = button("Revoke token", async () => {
+    await request("/collector/token", "DELETE");
+    if (version === revision) {
+      result.replaceChildren();
+      await profileView(version);
+    }
+  });
+  revoke.disabled = !profile.collector_connected;
+  const actions = node("div", undefined, "links");
+  actions.append(issue, revoke);
+  content.append(panel("Connect a collector",
+    node("p", "Run the collector from the project folder on a computer you own or have permission to monitor."),
+    node("p", "Set NG_COLLECTOR_TOKEN in that computer’s shell to the token below, then run the collector command."),
+    node("pre", "python scripts/collector.py " + location.origin),
+    tokenStatus, actions, result));
 }
 
 async function navigate() {
@@ -471,6 +517,7 @@ async function navigate() {
     else if (route === "dns") await dnsView(version);
     else if (route === "anomaly") await anomalyView(version);
     else if (route === "settings") await settingsView(version);
+    else if (route === "profile") await profileView(version);
     else {
       content.replaceChildren();
       if (route === "reports") reports();
@@ -480,7 +527,9 @@ async function navigate() {
           routeLink("connections", "See live connections")),
         panel("Understand an alert", node("p", "Open an alert’s details to see what triggered it and what to check. Add a note while you investigate, and mark it resolved when you’re done."),
           routeLink("alerts", "Review alerts")),
-        panel("What the monitor can see", node("p", "The monitor checks this computer at regular intervals. Short connections may finish between checks, and the operating system may hide some program details.")));
+        panel("What the monitor can see", node("p", hosted
+          ? "The dashboard shows samples from your connected collector. Short connections can finish between samples, and some program details depend on the collector’s permissions."
+          : "The monitor checks this computer at regular intervals. Short connections may finish between checks, and the operating system may hide some program details.")));
     }
   } catch (error) {
     if (version === revision) { content.replaceChildren(); showFeedback(error.message, true); }

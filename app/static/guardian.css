@@ -11,6 +11,8 @@ nav { display:grid; gap:4px }
 nav a { padding:8px 12px; border-radius:8px; text-decoration:none; color:var(--dim); white-space:nowrap }
 nav a:hover, nav a[aria-current="page"] { background:#172b44; color:var(--accent) }
 .account { margin-top:auto; display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--dim) }
+.account span { min-width:0; overflow-wrap:anywhere }
+.account button { flex-shrink:0 }
 .workspace { width:100%; max-width:1620px; padding:32px clamp(16px,3vw,44px); margin:0 auto }
 .page-header,.page-actions { display:flex; justify-content:space-between; align-items:center; gap:12px }
 .page-header { margin-bottom:22px; flex-wrap:wrap }

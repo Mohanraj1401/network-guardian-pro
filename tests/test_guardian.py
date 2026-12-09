@@ -31,7 +31,7 @@ def csrf_token(client, path):
 def analyst(app):
     client = app.test_client()
     email, password = "analyst@example.test", "test-password"
-    assert client.post("/register", data={"email": email, "password": password,
+    assert client.post("/register", data={"name": "Test Analyst", "email": email, "password": password,
                        "confirm_password": password, "csrf": csrf_token(client, "/register")}).status_code == 302
     assert client.post("/login", data={"email": email, "password": password,
                        "csrf": csrf_token(client, "/login")}).status_code == 302
@@ -43,7 +43,7 @@ def test_startup_and_schema(app):
     sessions = app.extensions["sessions"]
     assert set(inspect(sessions.kw["bind"]).get_table_names()) == {
         "alerts", "alert_events", "connections", "dns_events", "monitoring_sessions",
-        "processes", "reputation_cache", "settings", "snapshots",
+        "processes", "reputation_cache", "settings", "snapshots", "accounts", "web_sessions",
     }
     with sessions() as db:
         assert db.scalar(select(Alert)) is None
@@ -68,7 +68,7 @@ def test_register_then_sign_in(app):
     assert client.get("/").location.endswith("/register")
     assert client.get("/login").location.endswith("/register")
     assert client.get("/api/overview").status_code == 401
-    fields = {"email": " First@Example.Test ", "password": "test-password",
+    fields = {"name": "First Analyst", "email": " First@Example.Test ", "password": "test-password",
               "confirm_password": "wrong"}
     assert client.post("/register", data=fields).status_code == 403
     fields["csrf"] = csrf_token(client, "/register")

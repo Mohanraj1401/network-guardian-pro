@@ -16,6 +16,8 @@ def main():
         if not 1 <= port <= 65535:
             raise ValueError("NG_PORT must be between 1 and 65535.")
         app = create_app()
+        if app.config["HOSTED"]:
+            raise RuntimeError("Start hosted mode through the production WSGI entry point.")
         server = create_server(app, host="127.0.0.1", port=port, threads=6, expose_tracebacks=False)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Startup failed: {exc}", file=sys.stderr)

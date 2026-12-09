@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, ForeignKey, Index, event, select
+from sqlalchemy import JSON, ForeignKey, Index, delete, event, select
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from sqlalchemy import URL, create_engine
@@ -97,6 +97,22 @@ class Setting(Base):
     value: Mapped[dict] = mapped_column(JSON)
 
 
+class Account(Base):
+    __tablename__ = "accounts"
+    id: Mapped[str] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(unique=True)
+    name: Mapped[str]
+    password_hash: Mapped[str]
+    agent_digest: Mapped[str | None] = mapped_column(unique=True)
+
+
+class WebSession(Base):
+    __tablename__ = "web_sessions"
+    digest: Mapped[str] = mapped_column(primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id", ondelete="CASCADE"), index=True)
+    expires: Mapped[int] = mapped_column(index=True)
+
+
 def database(path):
     engine = create_engine(URL.create("sqlite", database=str(path)), connect_args={"timeout": 10}, hide_parameters=True)
 
@@ -107,11 +123,11 @@ def database(path):
     with engine.connect() as connection:
         connection.exec_driver_sql("PRAGMA journal_mode=WAL")
         version = connection.exec_driver_sql("PRAGMA user_version").scalar_one()
-        if version not in (0, 1):
+        if version not in (0, 1, 2):
             raise RuntimeError("Unsupported SQLite schema version")
-        if version == 0:
+        if version < 2:
             Base.metadata.create_all(connection)
-            connection.exec_driver_sql("PRAGMA user_version=1")
+            connection.exec_driver_sql("PRAGMA user_version=2")
             connection.commit()
     return sessionmaker(engine, expire_on_commit=False)
 
@@ -124,3 +140,9 @@ def save_setting(db, key, value):
 def active_settings(db, defaults):
     stored = db.scalar(select(Setting.value).where(Setting.key == "monitor"))
     return defaults | (stored or {})
+
+
+def trim_history(db, model, limit):
+    newest_deleted = db.scalar(select(model.id).order_by(model.id.desc()).offset(limit).limit(1))
+    if newest_deleted is not None:
+        db.execute(delete(model).where(model.id <= newest_deleted))

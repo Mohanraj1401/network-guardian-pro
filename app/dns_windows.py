@@ -2,9 +2,12 @@
 from datetime import datetime
 import os
 from pathlib import Path
-import subprocess
+# Windows event-log reader with a fixed executable and arguments.
+import subprocess  # nosec B404
 import sys
-from xml.etree import ElementTree
+
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 from .settings import domain_name
 
@@ -47,7 +50,8 @@ def collect_dns(enabled):
         return "unsupported on this OS", []
     executable = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "wevtutil.exe"
     try:
-        result = subprocess.run([str(executable), "qe", CHANNEL, f"/q:{QUERY}", "/rd:true",
+        # The program and all arguments are fixed by the local deployment.
+        result = subprocess.run([str(executable), "qe", CHANNEL, f"/q:{QUERY}", "/rd:true",  # nosec B603
                                  "/c:250", "/f:xml", "/e:Events", "/uni:true"],
                                 capture_output=True, check=True, timeout=3,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
@@ -59,5 +63,5 @@ def collect_dns(enabled):
         else:
             xml = raw.decode("utf-8-sig")
         return "available", parse_events(xml)
-    except (OSError, subprocess.SubprocessError, UnicodeError, ElementTree.ParseError):
+    except (OSError, subprocess.SubprocessError, UnicodeError, ElementTree.ParseError, DefusedXmlException):
         return "unavailable (check event log access)", []

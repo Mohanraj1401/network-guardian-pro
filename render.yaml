@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: network-guardian-pro
+    runtime: python
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: checksPass
+    buildCommand: python -m pip install -r requirements.txt && python -m pip check
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60 --no-control-socket wsgi:app
+    healthCheckPath: /healthz
+    disk:
+      name: guardian-data
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.13
+      - key: NG_HOSTED
+        value: "1"
+      - key: NG_DATABASE
+        value: /var/data/guardian.sqlite3
+      - key: NG_SECRET_KEY
+        generateValue: true
+      - key: NG_INVITE_CODE
+        sync: false
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: OMP_NUM_THREADS
+        value: "1"

@@ -12,7 +12,7 @@ from sqlalchemy.dialects.sqlite import insert
 from .detection import Signal, anomaly_model, detect, dns_signals, features
 from .dns_windows import SOURCE as WINDOWS_DNS, collect_dns
 from .models import (Alert, Connection, DNS, Process, Reputation, Run, Snapshot,
-                     active_settings, utc_now)
+                     active_settings, trim_history, utc_now)
 from .settings import DEFAULTS, LEVELS
 
 
@@ -43,7 +43,8 @@ def collect():
         protocol = "TCP" if conn.type == socket.SOCK_STREAM else "UDP"
         direction = "unknown"
         if protocol == "TCP" and remote_ip:
-            wildcard = "::" if ":" in ip else "0.0.0.0"
+            # Match an observed wildcard listener.
+            wildcard = "::" if ":" in ip else "0.0.0.0"  # nosec B104
             if (ip, port) in listeners or (wildcard, port) in listeners:
                 direction = "inbound inferred"
             elif conn.status == "SYN_SENT" or port >= 49152 > remote_port:
@@ -93,6 +94,9 @@ class Monitor:
 
     def poll(self, run_id, settings):
         rows, processes = collect()
+        self.store(run_id, settings, rows, processes, collect_dns(settings["windows_dns"]))
+
+    def store(self, run_id, settings, rows, processes, dns, snapshot_limit=None, truncated=False):
         now = utc_now()
         previous = self.first_seen
         seen = {identity(row): previous.get(identity(row), now) for row in rows}
@@ -120,7 +124,7 @@ class Monitor:
                         break
                     except ValueError:
                         continue
-        dns_status, dns_events = collect_dns(settings["windows_dns"])
+        dns_status, dns_events = dns
         try:
             anomaly = anomaly_model(baseline, vector, settings["ml_enabled"])
         except (OSError, RuntimeError, ValueError, MemoryError) as exc:
@@ -145,7 +149,7 @@ class Monitor:
                         emit(db, {"domain": event["subject"], "source": WINDOWS_DNS}, signal, settings, now)
             counters = {"dns_status": dns_status, "connections": len(rows), "processes": len(processes), "high_risk": len(high_risk),
                         "protocols": dict(Counter(row["protocol"] for row in rows)),
-                        "peers": remote_ips.most_common(10), "new_sockets": vector[1]}
+                        "peers": remote_ips.most_common(10), "new_sockets": vector[1], "truncated": truncated}
             snapshot = Snapshot(run_id=run_id, timestamp=now, counters=counters, features=vector, anomaly=anomaly)
             db.add(snapshot)
             db.flush()
@@ -157,6 +161,10 @@ class Monitor:
                     db.add(DNS(timestamp=now, source="inferred socket", subject=row["remote_ip"],
                                details={"protocol": row["protocol"], "pid": row["pid"]}))
             db.execute(update(Run).where(Run.id == run_id).values(heartbeat=now, status="running"))
+            if snapshot_limit:
+                trim_history(db, Snapshot, snapshot_limit)
+                trim_history(db, Alert, 3000)
+                trim_history(db, DNS, 5000)
             if now - self.last_cleanup >= 3600:
                 cutoff = now - settings["retention_days"] * 86400
                 db.execute(delete(Snapshot).where(Snapshot.timestamp < cutoff))

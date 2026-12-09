@@ -4,12 +4,13 @@ from datetime import datetime, timezone
 from io import StringIO
 import socket
 
-from flask import Blueprint, Response, abort, current_app, jsonify, render_template, request, session
+from flask import Blueprint, Response, abort, current_app, g, jsonify, render_template, request
 from sqlalchemy import func, select
 
 from .detection import dns_signals
+from .dns_lookup import public_lookup
 from .models import (Alert, AlertEvent, Connection, DNS, Process, Run, Snapshot,
-                     active_settings, save_setting, utc_now)
+                     active_settings, save_setting, trim_history, utc_now)
 from .monitor import emit
 from .settings import DEFAULTS, LEVELS, domain_name, validate_settings
 
@@ -18,11 +19,11 @@ STATUSES = ("open", "investigated", "resolved")
 
 
 def sessions():
-    return current_app.extensions["sessions"]
+    return g.telemetry
 
 
 def lookup_service():
-    return current_app.extensions["intelligence"]
+    return g.intelligence
 
 
 def payload():
@@ -50,7 +51,7 @@ def monitor_state(db):
     if run is None:
         return {"status": "not started", "heartbeat": None}
     status = run.status
-    interval = active_settings(db, DEFAULTS)["interval"]
+    interval = 65 if current_app.config["HOSTED"] else active_settings(db, DEFAULTS)["interval"]
     if status in {"running", "starting", "degraded"} and (
         run.heartbeat is None or utc_now() - run.heartbeat > interval * 3 + 30
     ):
@@ -142,7 +143,10 @@ def alert_detail(alert_id):
                 raise ValueError("Change the status or add a note.")
             alert.status = status
             db.add(AlertEvent(alert_id=alert.id, timestamp=utc_now(),
-                              actor=session["user"], status=status, note=note.strip()))
+                              actor=g.account.name, status=status, note=note.strip()))
+            if current_app.config["HOSTED"]:
+                db.flush()
+                trim_history(db, AlertEvent, 10000)
         events = db.scalars(select(AlertEvent).where(AlertEvent.alert_id == alert.id)
                             .order_by(AlertEvent.id.desc()).limit(500))
         return jsonify(alert_data(alert) | {"history": [
@@ -169,6 +173,11 @@ def dns():
 @api.post("/dns/resolve")
 def resolve():
     name = domain_name(payload().get("domain"))
+    if current_app.config["HOSTED"]:
+        addresses = public_lookup(name)
+        return record_dns(name, "public DNS lookup", {
+            "addresses": addresses, "result": "resolved" if addresses else "no public address found",
+        })
     try:
         addresses = sorted({record[4][0] for record in socket.getaddrinfo(name + ".", None)})
         result = {"addresses": addresses, "result": "resolved"}
@@ -192,6 +201,9 @@ def record_dns(name, source, details):
                           .where(DNS.subject == name, DNS.source == source, DNS.timestamp >= now - 60))
         for signal in dns_signals(name, count, settings["domain_allowlist"]):
             emit(db, {"domain": name, "source": source}, signal, settings, now)
+        if current_app.config["HOSTED"]:
+            trim_history(db, DNS, 5000)
+            trim_history(db, Alert, 3000)
     return jsonify({"timestamp": now, "subject": name, "source": source, **details})
 
 
@@ -207,7 +219,10 @@ def settings():
     with sessions().begin() as db:
         data = active_settings(db, DEFAULTS)
         if request.method == "PATCH":
-            data = validate_settings(payload(), data)
+            changes = payload()
+            if current_app.config["HOSTED"] and changes.keys() & {"interval", "windows_dns", "auto_reputation"}:
+                raise ValueError("Those settings are available in local monitoring mode.")
+            data = validate_settings(changes, data)
             save_setting(db, "monitor", data)
         return jsonify(settings=data, reputation_configured=bool(lookup_service().key))
 
