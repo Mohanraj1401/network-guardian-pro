@@ -1,7 +1,8 @@
 services:
   - type: web
-    name: network-guardian-pro
+    name: guardianpro
     runtime: python
+    branch: main
     plan: 0.5c-512mb
     numInstances: 1
     autoDeployTrigger: checksPass

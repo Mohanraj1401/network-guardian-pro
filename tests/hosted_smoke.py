@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import socket
 import subprocess
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import time
 
 import requests
+import yaml
 
 with socket.socket() as reserved:
     reserved.bind(("127.0.0.1", 0))
@@ -26,17 +28,26 @@ with tempfile.TemporaryDirectory() as tmp:
     env = os.environ | {"NG_HOSTED": "1", "NG_DATABASE": tmp + "/guardian.sqlite3",
                         "NG_PUBLIC_HOST": "localhost", "NG_SECRET_KEY": secrets.token_urlsafe(48),
                         "NG_INVITE_CODE": invite}
-    gunicorn = Path(sys.executable).with_name("gunicorn")
-    server = subprocess.Popen([gunicorn, "--bind", f"127.0.0.1:{port}", "--workers", "1", "--threads", "4",
-                               "--timeout", "60", "--graceful-timeout", "5", "--no-control-socket",
-                               "--certfile", cert, "--keyfile", key, "wsgi:app"], env=env)
+    blueprint = yaml.safe_load(Path("render.yaml").read_text(encoding="utf-8"))
+    service = next(item for item in blueprint["services"] if item["name"] == "guardianpro")
+    command = shlex.split(service["startCommand"].replace("$PORT", str(port)))
+    if command[0] != "gunicorn":
+        raise AssertionError("Render must launch Gunicorn.")
+    command[0] = str(Path(sys.executable).with_name(command[0]))
+    subprocess.run([*command, "--check-config"], env=env, check=True, timeout=20)
+    bind = command.index("--bind") + 1
+    if command[bind] != f"0.0.0.0:{port}":
+        raise AssertionError("Render must listen on all interfaces using its assigned PORT.")
+    command[bind] = f"127.0.0.1:{port}"
+    server = subprocess.Popen([*command, "--graceful-timeout", "5",
+                               "--certfile", cert, "--keyfile", key], env=env)
     try:
         origin = f"https://localhost:{port}"
         with requests.Session() as browser:
             browser.verify = str(cert)
             for _ in range(40):
                 try:
-                    health = browser.get(origin + "/healthz", timeout=1)
+                    health = browser.get(origin + service["healthCheckPath"], timeout=1)
                     if health.ok:
                         break
                 except requests.ConnectionError:
@@ -57,6 +68,9 @@ with tempfile.TemporaryDirectory() as tmp:
                                    data={"csrf": token(form), "email": email, "password": password})
             assert sign_in.status_code == 302
             page = browser.get(origin, timeout=5)
+            assert page.ok and "Smoke Analyst" in page.text
+            profile = browser.get(origin + "/api/profile", timeout=5)
+            assert profile.ok and profile.json()["email"] == email
             csrf = re.search(r'name="csrf-token" content="([^"]+)', page.text).group(1)
             credential = browser.post(origin + "/api/collector/token", timeout=5, json={},
                                       headers={"X-CSRF-Token": csrf}).json()["token"]

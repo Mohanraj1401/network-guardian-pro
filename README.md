@@ -51,13 +51,31 @@ Open [the local dashboard](http://127.0.0.1:8081) and select **Create account** 
 
 ## Deploy on Render
 
-The Blueprint provisions one paid 0.5 CPU, 512 MB web service and a 5 GB persistent disk. Confirm the current cost in Render before applying it. The disk holds the account database at `/var/data/guardian.sqlite3` and tenant databases in `/var/data/accounts`. This deployment is designed for one instance, one Gunicorn worker, and a small invite-only portfolio pilot.
+### Connect the existing `guardianpro` service
 
-1. In the Render Dashboard, choose **New → Blueprint** and connect GitHub. Grant Render access to the private `network-guardian-pro` repository, select `main`, and use the root `render.yaml`.
-2. Set `NG_INVITE_CODE` to a random secret of at least 24 characters. Generate one locally with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Share it privately with the people invited to register.
-3. Review the service plan and disk charges, then apply the Blueprint. Wait for the service to show as live. Open the actual HTTPS URL shown on the service page. Render provides TLS and redirects HTTP to HTTPS. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disk documentation](https://render.com/docs/disks) · [Render TLS](https://render.com/docs/tls)
-4. Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, password, and invite code. Sign in, then open **My account** and create a collector token.
-5. On a computer you are authorized to monitor, install the project dependencies. Set `NG_COLLECTOR_TOKEN` in that shell to the token generated in **My account**. Run the command shown there, for example `python scripts/collector.py https://YOUR-SERVICE.onrender.com`. Use `--once` to verify a single sample. Review the overview and confirm the sample time advances while the collector is running.
+1. In the [Render Dashboard](https://dashboard.render.com/), open **guardianpro → Settings**. Confirm the connected Git provider repository is `Mohanraj1401/network-guardian-pro`, the branch is `main`, and **Root Directory** is blank so the build runs from the repository root.
+2. Compare the existing build and start commands with [render.yaml](render.yaml). Replace the obsolete `dashboard.webapp:app` target with the complete Gunicorn command below. Set the health check path to `/healthz`.
+3. Set **Auto-Deploy → After CI Checks Pass**. GitHub Actions runs on pushes and pull requests targeting `main`. Render builds and deploys commits automatically after the checks pass. Check that the service has no build filters that exclude changes you want to deploy. [Render automatic deployments](https://render.com/docs/deploys#automatic-deploys)
+4. Confirm that the existing persistent disk and the `NG_DATABASE` path agree. Keep the existing `NG_SECRET_KEY` and `NG_INVITE_CODE`. Add missing values through Render's **Environment** tab using the table below.
+5. In **Events** or **Deploys**, confirm that the deploy uses the same commit SHA as the successful GitHub check. If the corrected settings do not queue a deploy on their own, select **Manual Deploy → Deploy latest commit** once. Later pushes use the automatic workflow. When the service shows **Live**, open the HTTPS URL shown in its dashboard and check `/healthz`.
+
+**Build command**
+
+```sh
+python -m pip install -r requirements.txt && python -m pip check
+```
+
+**Start command**
+
+```sh
+gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60 --no-control-socket wsgi:app
+```
+
+The [Blueprint](render.yaml) names the existing `guardianpro` service and explicitly selects `main`. If the service is already Blueprint-managed, update and sync its existing Blueprint. For a dashboard-managed service, update its settings in place. The Blueprint declares a paid 0.5 CPU, 512 MB web service and a 5 GB persistent disk for provisioning. Review your current plan, disk, and charges before using it to manage the existing service. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disk documentation](https://render.com/docs/disks)
+
+### Verify the deployed dashboard
+
+Check that `GET /healthz` returns `{"status":"ok"}`. Register with your full name, email, password, and invite code. Sign in and open **My account** to create a collector token. On a computer you are authorized to monitor, install the dependencies and set `NG_COLLECTOR_TOKEN` in your shell. Run the HTTPS collector command shown in **My account**, with `--once` for a single sample. Confirm that Overview reports the new sample.
 
 The hosted dashboard has no network data until a collector sends a sample. It does not sample the hosting environment. The collector sends socket endpoints, protocol, state, direction estimate, and available process IDs and names. It omits executable paths and event-log query names. It sends up to 1,000 sockets per sample, at intervals of about 65 seconds. A hosted account retains up to 300 snapshots, 3,000 alerts, 5,000 DNS events, and 10,000 investigation notes. Time-based retention can shorten the history further.
 
@@ -68,7 +86,7 @@ The hosted dashboard has no network data until a collector sends a sample. It do
 | `NG_HOSTED` | Required. The Blueprint sets `1`. |
 | `NG_DATABASE` | Required. The Blueprint sets the persistent disk path. |
 | `NG_SECRET_KEY` | Required. Render generates this automatically from the Blueprint. |
-| `NG_INVITE_CODE` | Required. Set a random value of at least 24 characters when applying the Blueprint. |
+| `NG_INVITE_CODE` | Required. Set a random value of at least 24 characters when applying the Blueprint or configuring the service. |
 | `RENDER_EXTERNAL_HOSTNAME` and `PORT` | Supplied by Render. |
 | `PYTHON_VERSION` | Supplied by the Blueprint. |
 | `NG_PUBLIC_HOST` | Optional custom domain, without scheme or path. Required for non-Render hosting without `RENDER_EXTERNAL_HOSTNAME`. |

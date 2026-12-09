@@ -1,0 +1,38 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  verify:
+    name: Validate application for deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+      - name: Install and check dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+      - name: Check Python and JavaScript syntax
+        run: |
+          python -m compileall -q app scripts tests run.py wsgi.py
+          node --check app/static/guardian.js
+      - name: Run automated tests
+        run: python -m pytest -q
+      - name: Validate WSGI imports and exercise the hosted service
+        run: python tests/hosted_smoke.py
+      - name: Scan Python source
+        run: python -m bandit -q -r app scripts run.py wsgi.py
+      - name: Audit Python dependencies
+        run: python -m pip_audit --local --strict --progress-spinner off
