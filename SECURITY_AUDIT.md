@@ -43,8 +43,8 @@ This review covers the local Windows app, the hosted Flask routes and the suppli
 
 ## Render deployment checks
 
-1. Grant the Render GitHub integration access to the private repository and review the paid service and disk.
-2. Confirm the database points under the persistent mount and set the hosted secret and invite code through Render.
+1. Grant the Render GitHub integration access to the private repository and verify the Free plan.
+2. Set the hosted secret, invite code, and SQLite path through Render. Free instance storage is temporary and should only hold demonstration data.
 3. Verify HTTP redirects to HTTPS, the certificate matches the hostname, `/healthz` returns 200, and the secure session cookie and HSTS appear through Render’s edge.
 4. Register two independent test accounts, upload an authorized sample to one, and confirm that its connection and report data are absent in the other.
 5. Back up the database and exercise a restore in a separate environment before accepting operational data.

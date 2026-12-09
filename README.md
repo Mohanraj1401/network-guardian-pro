@@ -56,7 +56,7 @@ Open [the local dashboard](http://127.0.0.1:8081) and select **Create account** 
 1. In the [Render Dashboard](https://dashboard.render.com/), open **guardianpro → Settings**. Confirm the connected Git provider repository is `Mohanraj1401/network-guardian-pro`, the branch is `main`, and **Root Directory** is blank so the build runs from the repository root.
 2. Compare the existing build and start commands with [render.yaml](render.yaml). Replace the obsolete `dashboard.webapp:app` target with the complete Gunicorn command below. Set the health check path to `/healthz`.
 3. Set **Auto-Deploy → After CI Checks Pass**. GitHub Actions runs on pushes and pull requests targeting `main`. Render builds and deploys commits automatically after the checks pass. Check that the service has no build filters that exclude changes you want to deploy. [Render automatic deployments](https://render.com/docs/deploys#automatic-deploys)
-4. Confirm that the existing persistent disk and the `NG_DATABASE` path agree. Keep the existing `NG_SECRET_KEY` and `NG_INVITE_CODE`. Add missing values through Render's **Environment** tab using the table below.
+4. Set `NG_DATABASE` to the Free instance path in the table below. Keep the existing `NG_SECRET_KEY` and `NG_INVITE_CODE`. Add missing values through Render's **Environment** tab.
 5. In **Events** or **Deploys**, confirm that the deploy uses the same commit SHA as the successful GitHub check. If the corrected settings do not queue a deploy on their own, select **Manual Deploy → Deploy latest commit** once. Later pushes use the automatic workflow. When the service shows **Live**, open the HTTPS URL shown in its dashboard and check `/healthz`.
 
 **Build command**
@@ -71,7 +71,7 @@ python -m pip install -r requirements.txt && python -m pip check
 gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60 --no-control-socket wsgi:app
 ```
 
-The [Blueprint](render.yaml) names the existing `guardianpro` service and explicitly selects `main`. If the service is already Blueprint-managed, update and sync its existing Blueprint. For a dashboard-managed service, update its settings in place. The Blueprint declares a paid 0.5 CPU, 512 MB web service and a 5 GB persistent disk for provisioning. Review your current plan, disk, and charges before using it to manage the existing service. [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Persistent disk documentation](https://render.com/docs/disks)
+The [Blueprint](render.yaml) names the existing Free `guardianpro` service and selects `main`. If the service is already Blueprint-managed, sync its existing Blueprint. For a dashboard-managed service, update its settings in place. Render Free can spin down when idle, and SQLite data can be lost on restart, spin-down, or redeploy. Use the Free deployment for demonstrations and keep any long-term telemetry in a separate installation. [Render Free limits](https://render.com/docs/free)
 
 ### Verify the deployed dashboard
 
@@ -84,7 +84,7 @@ The hosted dashboard has no network data until a collector sends a sample. It do
 | Variable | Value |
 | --- | --- |
 | `NG_HOSTED` | Required. The Blueprint sets `1`. |
-| `NG_DATABASE` | Required. The Blueprint sets the persistent disk path. |
+| `NG_DATABASE` | Required. On Render Free, set `/tmp/network-guardian/guardian.sqlite3`. |
 | `NG_SECRET_KEY` | Required. Render generates this automatically from the Blueprint. |
 | `NG_INVITE_CODE` | Required. Set a random value of at least 24 characters when applying the Blueprint or configuring the service. |
 | `RENDER_EXTERNAL_HOSTNAME` and `PORT` | Supplied by Render. |

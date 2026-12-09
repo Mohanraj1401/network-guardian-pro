@@ -66,7 +66,7 @@ def create_app(overrides=None):
     if not app.secret_key or len(app.secret_key) < 32:
         raise RuntimeError("Set NG_SECRET_KEY to a random secret of at least 32 characters.")
     if not app.config["DATABASE"]:
-        raise RuntimeError("Set NG_DATABASE to a SQLite file on the persistent disk.")
+        raise RuntimeError("Set NG_DATABASE to a writable SQLite file path.")
     if hosted:
         hostname, invite = app.config["PUBLIC_HOST"], app.config["INVITE_CODE"]
         if not hostname or not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{1,252}", hostname):
